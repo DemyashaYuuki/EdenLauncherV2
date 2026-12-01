@@ -7,6 +7,7 @@ on:
       - codex/eden-2.10-validation
       - codex/eden-2.10.1-validation
       - codex/eden-2.10.2-validation
+      - codex/eden-2.11.0-windows-build
   workflow_dispatch:
 
 permissions:
@@ -342,3 +343,4 @@ jobs:
           done > SHA256SUMS.txt
           assets+=(SHA256SUMS.txt)
           gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+
