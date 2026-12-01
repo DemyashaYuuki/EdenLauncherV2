@@ -40,7 +40,6 @@ import { useMediaQuery } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 
-import pilotVideo from '@/assets/pilot.mp4'
 import StudioExitGuard from '@/components/skin-studio/StudioExitGuard.vue'
 import AccountSwitcherButton from '@/components/ui/AccountSwitcherButton.vue'
 import AppActionBar from '@/components/ui/AppActionBar.vue'
@@ -81,6 +80,7 @@ import {
 } from '@/helpers/astralrinth/update'
 import { check_reachable } from '@/helpers/auth.js'
 import { get_user, get_version } from '@/helpers/cache.js'
+import { EDENSCORD_URL } from '@/helpers/edenworld'
 import { command_listener, info_listener, warning_listener } from '@/helpers/events.js'
 import { install_create_modpack_instance, install_get_modpack_preview } from '@/helpers/install'
 import { get as getInstance, list as listInstances, run } from '@/helpers/instance'
@@ -153,11 +153,6 @@ const modrinthCommunityModal = ref()
 const desktopInstances = ref([])
 const windowsDesktop = ref()
 const startMenuOpen = ref(false)
-const pilotActive = ref(false)
-const pilotElement = ref()
-const pilotBuffer = ref('')
-let previousPilotTheme = null
-
 const isWindowsTheme = computed(() => themeStore.visualTheme === 'windows10')
 const showWindowsDesktop = computed(() => isWindowsTheme.value)
 
@@ -261,46 +256,8 @@ const authUnreachable = computed(() => {
 	return false
 })
 
-function handlePilotKey(event) {
-	if (pilotActive.value) {
-		if (event.key === 'Escape') deactivatePilot()
-		return
-	}
-	if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return
-	pilotBuffer.value = `${pilotBuffer.value}${event.key.toLocaleLowerCase()}`.slice(-16)
-	if (pilotBuffer.value.endsWith('pilot')) activatePilot()
-}
-
-function activatePilot() {
-	if (pilotActive.value) return
-	previousPilotTheme = {
-		visual: themeStore.visualTheme,
-		base: themeStore.selectedTheme,
-		accent: themeStore.accentColor,
-	}
-	themeStore.setVisualTheme('standard')
-	themeStore.setThemeState('dark')
-	themeStore.setAccentColor('#7C3AED')
-	pilotActive.value = true
-	startMenuOpen.value = false
-	if (!pilotElement.value) return
-	pilotElement.value.currentTime = 0
-	pilotElement.value.volume = 1
-	void pilotElement.value.play().catch((error) => {
-		console.warn('Не удалось запустить Pilot mode.', error)
-	})
-}
-
-function deactivatePilot() {
-	pilotElement.value?.pause()
-	pilotActive.value = false
-	pilotBuffer.value = ''
-	if (previousPilotTheme) {
-		themeStore.setVisualTheme(previousPilotTheme.visual)
-		themeStore.setThemeState(previousPilotTheme.base)
-		themeStore.setAccentColor(previousPilotTheme.accent)
-		previousPilotTheme = null
-	}
+function openEdenscord() {
+	return openUrl(EDENSCORD_URL).catch(handleError)
 }
 
 function openWindowsRoute(path) {
@@ -329,13 +286,11 @@ onMounted(async () => {
 
 	document.querySelector('body').addEventListener('click', handleClick)
 	document.querySelector('body').addEventListener('auxclick', handleAuxClick)
-	window.addEventListener('keydown', handlePilotKey)
 })
 
 onUnmounted(async () => {
 	document.querySelector('body').removeEventListener('click', handleClick)
 	document.querySelector('body').removeEventListener('auxclick', handleAuxClick)
-	window.removeEventListener('keydown', handlePilotKey)
 	if (updateCheckTimer !== null) window.clearInterval(updateCheckTimer)
 	if (clockTimer !== null) window.clearInterval(clockTimer)
 })
@@ -951,6 +906,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 			@settings="appSettingsModal?.show()"
 			@create="createGameInstance"
 			@players="playersModal?.show()"
+			@edenscord="openEdenscord"
 		>
 			<template #account>
 				<Suspense>
@@ -971,6 +927,15 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 			</button>
 			<WindowsTaskbarSearch :instances="desktopInstances" @open="openWindowsRoute" />
 			<div class="windows-taskbar__tray">
+				<button
+					type="button"
+					class="windows-taskbar__tray-button"
+					aria-label="Edenscord (откроется в браузере)"
+					title="Edenscord"
+					@click="openEdenscord"
+				>
+					<EdenIcon name="messages" :size="18" />
+				</button>
 				<RouterLink
 					to="/downloads"
 					class="windows-taskbar__tray-button"
@@ -1160,14 +1125,6 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 	/>
 	<InstallToPlayModal ref="installToPlayModal" :show-external-warnings="false" />
 	<UpdateToPlayModal ref="updateToPlayModal" :show-external-warnings="false" />
-	<div v-show="pilotActive" class="pilot-easter-egg" :aria-hidden="!pilotActive">
-		<video ref="pilotElement" :src="pilotVideo" preload="auto" loop playsinline></video>
-		<div class="pilot-easter-egg__veil"></div>
-		<div class="pilot-easter-egg__label">
-			<strong>PILOT MODE</strong><span>Нажмите Esc, чтобы вернуться</span>
-		</div>
-		<button aria-label="Закрыть Pilot mode" @click="deactivatePilot">×</button>
-	</div>
 </template>
 
 <style lang="scss" scoped>
@@ -1415,11 +1372,20 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 	width: 40px;
 	height: 40px;
 	place-items: center;
+	padding: 0;
+	border: 0;
 	border-radius: 4px;
 	color: #f5f3fa;
+	background: transparent;
+	cursor: pointer;
 
 	&:hover {
 		background: rgba(255, 255, 255, 0.1);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--eden-focus);
+		outline-offset: -2px;
 	}
 }
 
@@ -1585,61 +1551,6 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 .windows-start-menu footer {
 	margin-top: 1rem;
 	border-top: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.pilot-easter-egg {
-	position: fixed;
-	inset: 0;
-	z-index: 10000;
-	overflow: hidden;
-	background: #000;
-}
-
-.pilot-easter-egg video {
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-}
-
-.pilot-easter-egg__veil {
-	position: absolute;
-	inset: 0;
-	pointer-events: none;
-	background: linear-gradient(180deg, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.55));
-}
-
-.pilot-easter-egg__label {
-	position: absolute;
-	right: 2rem;
-	bottom: 2rem;
-	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	color: white;
-	font-family: ui-monospace, Consolas, monospace;
-	text-shadow: 0 2px 8px #000;
-}
-
-.pilot-easter-egg__label strong {
-	font-size: 1.4rem;
-	letter-spacing: 0.16em;
-}
-
-.pilot-easter-egg > button {
-	position: absolute;
-	top: 1rem;
-	right: 1rem;
-	display: grid;
-	width: 2.5rem;
-	height: 2.5rem;
-	padding: 0;
-	place-items: center;
-	border: 1px solid rgba(255, 255, 255, 0.45);
-	border-radius: 50%;
-	color: white;
-	background: rgba(0, 0, 0, 0.45);
-	font-size: 1.5rem;
-	cursor: pointer;
 }
 </style>
 <style>

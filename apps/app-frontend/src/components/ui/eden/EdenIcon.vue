@@ -54,6 +54,7 @@ type EdenIconName =
 	| 'info'
 	| 'library'
 	| 'maximize'
+	| 'messages'
 	| 'minimize'
 	| 'monitor'
 	| 'moon'

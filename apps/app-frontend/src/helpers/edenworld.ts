@@ -16,10 +16,12 @@ const EDENWORLD_RELATIVE_PATH = `${EDENWORLD_DOWNLOAD_DIRECTORY}/${EDENWORLD_PAC
 const EDENWORLD_DOWNLOAD_URL = `https://media.githubusercontent.com/media/DemyashaYuuki/EdenLauncherV2/main/modpacks/${EDENWORLD_PACK_NAME}`
 
 export const EDENWORLD_PROJECT_URL = 'https://edenworld.fun/'
+export const EDENWORLD_HELP_URL = 'https://edenworld.fun/help'
+export const EDENSCORD_URL = 'https://chat.edenworld.fun/'
 export const EDENWORLD_TELEGRAM_URL = 'https://t.me/EdenWorldMC'
 export const EDENWORLD_DISCORD_URL = 'https://discord.gg/WBTUMKuBTa'
 export const EDENWORLD_VOTE_URL = 'https://top-minecrafter.com/server/edenworld/'
-export const EDENWORLD_SERVER_ADDRESS = 'EdenWorld.gomc.fun'
+export const EDENWORLD_SERVER_ADDRESS = 'mc.edenworld.fun'
 /** Name of the profile that downloadAndInstallEdenWorld creates. */
 export const EDENWORLD_INSTANCE_NAME = 'EdenWorld 2.0'
 export const EDENWORLD_GAME_VERSION = '26.3'
