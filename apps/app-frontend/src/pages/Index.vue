@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { HomeIcon } from '@modrinth/assets'
 import { injectNotificationManager } from '@modrinth/ui'
-import type { SearchResult } from '@modrinth/utils'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { useTimeoutFn } from '@vueuse/core'
 import dayjs from 'dayjs'
 import { Dropdown } from 'floating-vue'
-import { computed, inject, onUnmounted, type Ref, ref } from 'vue'
+import { computed, inject, onMounted, onUnmounted, type Ref, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
-import RowDisplay from '@/components/RowDisplay.vue'
 import EdenIcon from '@/components/ui/eden/EdenIcon.vue'
 import RecentWorldsList from '@/components/ui/world/RecentWorldsList.vue'
 import { formatBytes, useEdenWorldInstall } from '@/composables/eden/edenworld-install'
 import { useEdenServerStatus } from '@/composables/eden/server-status'
-import { get_search_results } from '@/helpers/cache.js'
 import {
+	EDENSCORD_URL,
 	EDENWORLD_DISCORD_URL,
 	EDENWORLD_GAME_VERSION,
+	EDENWORLD_HELP_URL,
+	EDENWORLD_INSTANCE_NAME,
 	EDENWORLD_PROJECT_URL,
 	EDENWORLD_TELEGRAM_URL,
 	EDENWORLD_VOTE_URL,
@@ -27,18 +28,38 @@ import { kill, list, run } from '@/helpers/instance'
 import { get_by_instance_id } from '@/helpers/process'
 import type { GameInstance } from '@/helpers/types'
 import { showInstanceInFolder } from '@/helpers/utils.js'
+import { start_join_server } from '@/helpers/worlds'
 import { useRootBreadcrumb } from '@/providers/breadcrumbs'
 import { handleSevereError } from '@/store/error.js'
 
 const { handleError } = injectNotificationManager()
 const router = useRouter()
-const server = useEdenServerStatus()
-const edenInstall = useEdenWorldInstall()
+const {
+	address: serverAddress,
+	failed: serverFailed,
+	loading: serverLoading,
+	online: serverOnline,
+	ping: serverPing,
+	playersLabel,
+	refresh: refreshServer,
+	stateLabel: serverState,
+} = useEdenServerStatus()
+const {
+	stage: installStage,
+	progress,
+	percent,
+	errorMessage: installError,
+	install,
+} = useEdenWorldInstall()
 const showPlayers = inject<() => void>('showEdenPlayers', () => undefined)
 const accountsCard = inject<Ref<{ accountName?: string | null } | null> | null>(
 	'accountsCard',
 	null,
 )
+const greeting = computed(() => {
+	const name = accountsCard?.value?.accountName
+	return name ? `Рады видеть тебя, ${name}` : 'Рады видеть тебя в EdenWorld'
+})
 
 useRootBreadcrumb({
 	slot: 'root',
@@ -49,204 +70,236 @@ useRootBreadcrumb({
 })
 
 const instances = ref<GameInstance[]>([])
-const featuredModpacks = ref<SearchResult[]>([])
-const featuredMods = ref<SearchResult[]>([])
-const installedModpacksFilter = ref('')
+const listState = ref<'loading' | 'ready' | 'error'>('loading')
 const playing = ref(false)
 const launching = ref(false)
 const repairing = ref(false)
-const offline = ref<boolean>(!navigator.onLine)
+const stopping = ref(false)
+const offline = ref(!navigator.onLine)
+const addressCopied = ref(false)
+const { start: clearCopyFeedback } = useTimeoutFn(() => (addressCopied.value = false), 2400, {
+	immediate: false,
+})
 
-const accountName = computed(() => accountsCard?.value?.accountName ?? null)
 const recentInstances = computed(() =>
 	instances.value
 		.filter((instance) => instance.last_played)
-		.slice()
 		.sort((a, b) => dayjs(b.last_played).diff(dayjs(a.last_played))),
 )
-const edenWorldInstance = computed(() =>
-	instances.value.find(
+const edenWorldInstance = computed(() => {
+	const matches = instances.value.filter(
 		(instance) =>
-			instance.name.toLocaleLowerCase().includes('edenworld') &&
+			instance.link?.type !== 'server_project' &&
+			instance.link?.type !== 'server_project_modpack' &&
+			instance.name.toLowerCase().includes('edenworld') &&
 			instance.game_version === EDENWORLD_GAME_VERSION,
-	),
-)
+	)
+	return (
+		matches.find(
+			(instance) =>
+				instance.name === EDENWORLD_INSTANCE_NAME && instance.install_stage === 'installed',
+		) ??
+		matches.find((instance) => instance.install_stage === 'installed') ??
+		matches.find((instance) => instance.name === EDENWORLD_INSTANCE_NAME) ??
+		matches[0]
+	)
+})
+const instanceId = computed(() => edenWorldInstance.value?.id)
 const instanceReady = computed(() => edenWorldInstance.value?.install_stage === 'installed')
-const instanceInstalling = computed(
-	() => edenWorldInstance.value?.install_stage.includes('installing') ?? false,
-)
-const hasFeaturedProjects = computed(
-	() => (featuredModpacks.value?.length ?? 0) + (featuredMods.value?.length ?? 0) > 0,
-)
-const gameVersion = computed(() => edenWorldInstance.value?.game_version ?? EDENWORLD_GAME_VERSION)
 const loaderLabel = computed(() => {
-	const loader = edenWorldInstance.value?.loader
-	if (!loader) return null
+	const loader = edenWorldInstance.value?.loader ?? 'fabric'
 	return loader.charAt(0).toUpperCase() + loader.slice(1)
 })
+const primaryActions = {
+	loading: { label: 'Проверяем сборку…', icon: 'refresh' },
+	retry: { label: 'Проверить сборку', icon: 'refresh' },
+	install: { label: 'Установить EdenWorld', icon: 'download' },
+	downloading: { label: 'Загрузка…', icon: 'download' },
+	installing: { label: 'Установка…', icon: 'refresh' },
+	repair: { label: 'Завершить установку', icon: 'download' },
+	blocked: { label: 'Открыть профиль', icon: 'shield' },
+	play: { label: 'Играть в EdenWorld', icon: 'play' },
+	launching: { label: 'Запуск…', icon: 'refresh' },
+	running: { label: 'Игра запущена', icon: 'check' },
+} as const
 
-type PrimaryState =
-	| 'install'
-	| 'downloading'
-	| 'installing'
-	| 'repair'
-	| 'play'
-	| 'launching'
-	| 'running'
-const primaryState = computed<PrimaryState>(() => {
+const primaryState = computed<keyof typeof primaryActions>(() => {
 	if (playing.value) return 'running'
 	if (launching.value) return 'launching'
-	if (edenInstall.stage.value === 'downloading') return 'downloading'
-	if (edenInstall.stage.value === 'installing' || instanceInstalling.value || repairing.value)
+	if (installStage.value === 'downloading') return 'downloading'
+	if (
+		installStage.value === 'installing' ||
+		repairing.value ||
+		edenWorldInstance.value?.install_stage.includes('installing')
+	)
 		return 'installing'
+	if (listState.value === 'loading') return 'loading'
+	if (listState.value === 'error') return 'retry'
 	if (!edenWorldInstance.value) return 'install'
-	if (!instanceReady.value) return 'repair'
-	return 'play'
+	if (edenWorldInstance.value.quarantined) return 'blocked'
+	return instanceReady.value ? 'play' : 'repair'
 })
-const primaryLabel = computed(() => {
-	switch (primaryState.value) {
-		case 'install':
-			return 'Установить EdenWorld'
-		case 'downloading':
-			return edenInstall.percent.value === null
-				? 'Загрузка…'
-				: `Загрузка · ${edenInstall.percent.value}%`
-		case 'installing':
-			return 'Установка…'
-		case 'repair':
-			return 'Завершить установку'
-		case 'launching':
-			return 'Запуск…'
-		case 'running':
-			return 'Игра запущена'
-		default:
-			return 'Играть в EdenWorld'
-	}
-})
-const primaryIcon = computed(() => {
-	if (primaryState.value === 'install' || primaryState.value === 'repair') return 'download'
-	if (primaryState.value === 'running') return 'check'
-	if (primaryState.value === 'downloading' || primaryState.value === 'installing') return 'refresh'
-	return 'play'
-})
+const primaryAction = computed(() => primaryActions[primaryState.value])
 const primaryDisabled = computed(() => {
-	if (['downloading', 'installing', 'launching', 'running'].includes(primaryState.value))
-		return true
-	// Installing needs the network; launching an installed profile does not.
-	return (primaryState.value === 'install' || primaryState.value === 'repair') && offline.value
+	if (primaryState.value === 'install' || primaryState.value === 'repair') return offline.value
+	return !['play', 'blocked', 'retry'].includes(primaryState.value)
 })
-const statusLine = computed<{ text: string; tone: 'success' | 'error' | 'pending' | 'muted' }>(
-	() => {
-		if (edenInstall.stage.value === 'error')
-			return {
-				text: edenInstall.errorMessage.value ?? 'Не удалось установить сборку',
-				tone: 'error',
-			}
-		if (primaryState.value === 'running') return { text: 'Minecraft открыт', tone: 'success' }
-		if (primaryState.value === 'launching') return { text: 'Готовим запуск', tone: 'pending' }
-		if (primaryState.value === 'downloading') {
-			const { downloaded, total } = edenInstall.progress.value
-			return {
-				text: total
-					? `${formatBytes(downloaded)} из ${formatBytes(total)}`
-					: `Загружено ${formatBytes(downloaded)}`,
-				tone: 'pending',
-			}
-		}
-		if (primaryState.value === 'installing') return { text: 'Устанавливаем файлы', tone: 'pending' }
-		if (primaryState.value === 'install') {
-			return offline.value
-				? { text: 'Нет подключения к сети', tone: 'error' }
-				: { text: 'Сборка ещё не установлена', tone: 'muted' }
-		}
-		if (primaryState.value === 'repair') return { text: 'Установка не завершена', tone: 'error' }
-		return { text: 'Готова к запуску', tone: 'success' }
-	},
-)
 const showProgress = computed(
 	() => primaryState.value === 'downloading' || primaryState.value === 'installing',
 )
-const greeting = computed(() =>
-	accountName.value ? `Рады видеть тебя, ${accountName.value}` : 'Рады видеть тебя в EdenWorld',
+const launchStatus = computed(() => {
+	if (primaryState.value === 'running') return 'Minecraft открыт'
+	if (primaryState.value === 'launching') return 'Готовим запуск'
+	if (primaryState.value === 'downloading') {
+		const { downloaded, total } = progress.value
+		return total
+			? `${formatBytes(downloaded)} из ${formatBytes(total)}`
+			: `Загружено ${formatBytes(downloaded)}`
+	}
+	if (primaryState.value === 'installing') return 'Устанавливаем игровые файлы'
+	if (primaryState.value === 'loading') return 'Читаем библиотеку'
+	if (primaryState.value === 'retry') return 'Не удалось прочитать библиотеку'
+	if (primaryState.value === 'blocked') return 'Профиль требует внимания'
+	if (primaryState.value === 'play') return 'Сборка готова к запуску'
+	if (offline.value) return 'Для установки нужна сеть'
+	if (installStage.value === 'error') return installError.value || 'Не удалось установить сборку'
+	return primaryState.value === 'repair' ? 'Установка не завершена' : 'Сборка ещё не установлена'
+})
+const launchIssue = computed(
+	() =>
+		primaryState.value === 'retry' ||
+		primaryState.value === 'blocked' ||
+		primaryState.value === 'repair' ||
+		(primaryState.value === 'install' && (offline.value || installStage.value === 'error')),
 )
 
-const handleOffline = () => (offline.value = true)
-const handleOnline = () => (offline.value = false)
-window.addEventListener('offline', handleOffline)
-window.addEventListener('online', handleOnline)
+let instanceRequest = 0
+let processRequest = 0
+let disposed = false
+const unlisten: (() => void)[] = []
+
+function syncNetworkState() {
+	offline.value = !navigator.onLine
+}
+
+async function refreshInstances() {
+	const request = ++instanceRequest
+	try {
+		const next = await list()
+		if (request !== instanceRequest) return
+		instances.value = next
+		listState.value = 'ready'
+	} catch (error) {
+		if (request !== instanceRequest) return
+		listState.value = 'error'
+		handleError(error as Error)
+	}
+}
+
+async function refreshPlaying() {
+	const id = instanceId.value
+	const request = ++processRequest
+	if (!id) {
+		playing.value = false
+		return
+	}
+	const processes = await get_by_instance_id(id).catch(() => null)
+	if (request === processRequest && Array.isArray(processes)) {
+		playing.value = processes.length > 0
+	}
+}
+
+watch(instanceId, () => {
+	playing.value = false
+	void refreshPlaying()
+})
+
+onMounted(async () => {
+	window.addEventListener('offline', syncNetworkState)
+	window.addEventListener('online', syncNetworkState)
+	const listeners = await Promise.allSettled([
+		instance_listener(() => void refreshInstances()),
+		process_listener((event: { instance_id: string; event: string }) => {
+			if (event.instance_id !== instanceId.value) return
+			processRequest++
+			if (event.event === 'launched') playing.value = true
+			if (event.event === 'finished') void refreshPlaying()
+		}),
+	])
+	for (const listener of listeners) {
+		if (listener.status === 'fulfilled') {
+			if (disposed) listener.value()
+			else unlisten.push(listener.value)
+		} else if (!disposed) {
+			handleError(listener.reason)
+		}
+	}
+	if (!disposed) await refreshInstances()
+})
+
+onUnmounted(() => {
+	disposed = true
+	instanceRequest++
+	processRequest++
+	unlisten.forEach((removeListener) => removeListener())
+	window.removeEventListener('offline', syncNetworkState)
+	window.removeEventListener('online', syncNetworkState)
+})
 
 async function openProjectLink(url: string) {
 	await openUrl(url).catch(handleError)
 }
 
-async function fetchInstances() {
-	instances.value = (await list().catch(handleError)) ?? []
-
-	const filters = []
-	for (const instance of instances.value) {
-		if (instance.link?.project_id) {
-			filters.push(`NOT"project_id"="${instance.link.project_id}"`)
-		}
+async function copyServerAddress() {
+	try {
+		await navigator.clipboard.writeText(serverAddress)
+		addressCopied.value = true
+		clearCopyFeedback()
+	} catch (error) {
+		handleError(error as Error)
 	}
-	installedModpacksFilter.value = filters.join(' AND ')
 }
 
-async function refreshPlaying() {
-	if (!edenWorldInstance.value) {
-		playing.value = false
-		return
-	}
-	const processes = await get_by_instance_id(edenWorldInstance.value.id).catch(() => [])
-	playing.value = Array.isArray(processes) && processes.length > 0
-}
-
-async function fetchFeaturedModpacks() {
-	const response = await get_search_results(
-		`?facets=[["project_type:modpack"]]&limit=10&index=follows&filters=${installedModpacksFilter.value}`,
-	)
-	featuredModpacks.value = response?.result.hits ?? []
-}
-
-async function fetchFeaturedMods() {
-	const response = await get_search_results('?facets=[["project_type:mod"]]&limit=10&index=follows')
-	featuredMods.value = response?.result.hits ?? []
-}
-
-async function refreshFeaturedProjects() {
-	await Promise.all([fetchFeaturedModpacks(), fetchFeaturedMods()]).catch((error) =>
-		console.warn('Не удалось загрузить рекомендации каталога.', error),
-	)
-}
-
-async function openInstance() {
-	if (!edenWorldInstance.value) return
-	await router.push(`/instance/${encodeURIComponent(edenWorldInstance.value.id)}/`)
-}
-
-async function primaryAction() {
+async function handlePrimaryAction() {
 	if (primaryDisabled.value) return
-	if (primaryState.value === 'install') return installEdenWorld()
-	if (primaryState.value === 'repair') return repairEdenWorld()
-	if (primaryState.value === 'play') return playEdenWorld()
+	switch (primaryState.value) {
+		case 'retry':
+			listState.value = 'loading'
+			await refreshInstances()
+			break
+		case 'install':
+			await installEdenWorld()
+			break
+		case 'repair':
+			await repairEdenWorld()
+			break
+		case 'blocked':
+			if (instanceId.value) await router.push({ name: 'Mods', params: { id: instanceId.value } })
+			break
+		case 'play':
+			await playEdenWorld()
+			break
+	}
 }
 
 async function installEdenWorld() {
 	try {
-		const job = await edenInstall.install()
-		await fetchInstances()
-		const instanceId = job.instance_id ?? job.target.instance_id
-		if (instanceId) await router.push(`/instance/${encodeURIComponent(instanceId)}/`)
+		const job = await install()
+		await refreshInstances()
+		const id = job.instance_id ?? job.target.instance_id
+		if (!disposed && id) await router.push({ name: 'Mods', params: { id } })
 	} catch (error) {
 		handleError(error as Error)
 	}
 }
 
 async function repairEdenWorld() {
-	if (!edenWorldInstance.value) return
+	const id = instanceId.value
+	if (!id) return
 	repairing.value = true
 	try {
-		await install_existing_instance(edenWorldInstance.value.id, false)
-		await fetchInstances()
+		await install_existing_instance(id, false)
+		await refreshInstances()
 	} catch (error) {
 		handleError(error as Error)
 	} finally {
@@ -254,53 +307,42 @@ async function repairEdenWorld() {
 	}
 }
 
-async function playEdenWorld() {
-	const instance = edenWorldInstance.value
-	if (!instance) return
+async function playEdenWorld(joinServer = false) {
+	const id = instanceId.value
+	if (!id || primaryState.value !== 'play' || (joinServer && offline.value)) return
 	launching.value = true
 	try {
-		await run(instance.id)
+		if (joinServer) await start_join_server(id, serverAddress)
+		else await run(id)
 		await refreshPlaying()
 	} catch (error) {
-		handleSevereError(error, { instanceId: instance.id })
+		handleSevereError(error, { instanceId: id })
 	} finally {
 		launching.value = false
 	}
 }
 
 async function stopEdenWorld() {
-	if (!edenWorldInstance.value) return
-	await kill(edenWorldInstance.value.id).catch(handleError)
-	playing.value = false
+	const id = instanceId.value
+	if (!id || stopping.value) return
+	stopping.value = true
+	try {
+		await kill(id)
+		await refreshPlaying()
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		stopping.value = false
+	}
+}
+
+async function openInstance(page: 'Mods' | 'Logs' = 'Mods') {
+	if (instanceId.value) await router.push({ name: page, params: { id: instanceId.value } })
 }
 
 async function openFolder() {
-	if (!edenWorldInstance.value) return
-	await showInstanceInFolder(edenWorldInstance.value.id).catch(handleError)
+	if (instanceId.value) await showInstanceInFolder(instanceId.value).catch(handleError)
 }
-
-await fetchInstances()
-await refreshPlaying()
-void refreshFeaturedProjects()
-
-const unlistenInstance = await instance_listener(async (event: { event: string }) => {
-	await fetchInstances()
-	if (event.event === 'added' || event.event === 'created' || event.event === 'removed') {
-		await refreshFeaturedProjects()
-	}
-})
-const unlistenProcess = await process_listener((event: { instance_id: string; event: string }) => {
-	if (event.instance_id !== edenWorldInstance.value?.id) return
-	if (event.event === 'launched') playing.value = true
-	if (event.event === 'finished') playing.value = false
-})
-
-onUnmounted(() => {
-	unlistenInstance()
-	unlistenProcess()
-	window.removeEventListener('offline', handleOffline)
-	window.removeEventListener('online', handleOnline)
-})
 </script>
 
 <template>
@@ -323,7 +365,7 @@ onUnmounted(() => {
 					Всё готово для нового приключения.
 				</p>
 				<div class="eden-hero__chips">
-					<span class="eden-hero__chip">{{ gameVersion }}</span>
+					<span class="eden-hero__chip">{{ EDENWORLD_GAME_VERSION }}</span>
 					<span class="eden-hero__chip">Официальная сборка</span>
 				</div>
 				<div class="eden-hero__actions">
@@ -333,16 +375,20 @@ onUnmounted(() => {
 						:class="{ 'eden-hero__play--running': primaryState === 'running' }"
 						:disabled="primaryDisabled"
 						:aria-busy="showProgress || primaryState === 'launching'"
-						@click="primaryAction"
+						@click="handlePrimaryAction"
 					>
 						<EdenIcon
-							:name="primaryIcon"
+							:name="primaryAction.icon"
 							:size="18"
 							:class="{
 								'eden-spin': primaryState === 'installing' || primaryState === 'downloading',
 							}"
 						/>
-						{{ primaryLabel }}
+						{{
+							primaryState === 'downloading' && percent !== null
+								? `Загрузка · ${percent}%`
+								: primaryAction.label
+						}}
 					</button>
 					<Dropdown placement="bottom-start" :triggers="['click']" :hide-triggers="['click']">
 						<button
@@ -354,6 +400,15 @@ onUnmounted(() => {
 						</button>
 						<template #popper="{ hide }">
 							<div class="eden-menu" role="menu">
+								<button
+									v-if="instanceReady"
+									type="button"
+									role="menuitem"
+									:disabled="primaryState !== 'play' || offline"
+									@click="(hide(), playEdenWorld(true))"
+								>
+									<EdenIcon name="server" :size="18" /> Войти на сервер
+								</button>
 								<button
 									v-if="edenWorldInstance"
 									type="button"
@@ -371,7 +426,16 @@ onUnmounted(() => {
 									<EdenIcon name="folder" :size="18" /> Папка сборки
 								</button>
 								<button
+									v-if="instanceId"
+									type="button"
+									role="menuitem"
+									@click="(hide(), openInstance('Logs'))"
+								>
+									<EdenIcon name="code" :size="18" /> Журналы
+								</button>
+								<button
 									v-if="playing"
+									:disabled="stopping"
 									type="button"
 									role="menuitem"
 									class="eden-menu__danger"
@@ -382,16 +446,9 @@ onUnmounted(() => {
 								<button
 									type="button"
 									role="menuitem"
-									@click="(hide(), openProjectLink(EDENWORLD_PROJECT_URL))"
+									@click="(hide(), openProjectLink(EDENWORLD_HELP_URL))"
 								>
-									<EdenIcon name="globe" :size="18" /> Сайт проекта
-								</button>
-								<button
-									type="button"
-									role="menuitem"
-									@click="(hide(), openProjectLink(EDENWORLD_VOTE_URL))"
-								>
-									<EdenIcon name="heart" :size="18" /> Проголосовать за сервер
+									<EdenIcon name="shield" :size="18" /> Как попасть на сервер
 								</button>
 							</div>
 						</template>
@@ -399,28 +456,26 @@ onUnmounted(() => {
 					<span
 						class="eden-status eden-hero__status"
 						:class="{
-							'eden-status--success': statusLine.tone === 'success',
-							'eden-status--error': statusLine.tone === 'error',
-							'eden-status--pending': statusLine.tone === 'pending',
+							'eden-status--success': primaryState === 'play' || primaryState === 'running',
+							'eden-status--error': launchIssue,
+							'eden-status--pending':
+								showProgress || primaryState === 'launching' || primaryState === 'loading',
 						}"
 						role="status"
 					>
-						<EdenIcon v-if="statusLine.tone === 'error'" name="warning" :size="16" />
+						<EdenIcon v-if="launchIssue" name="warning" :size="16" />
 						<span v-else class="eden-status-dot"></span>
-						{{ statusLine.text }}
+						{{ launchStatus }}
 					</span>
 				</div>
 				<div v-if="showProgress" class="eden-hero__progress">
 					<div
 						class="eden-progress"
 						:class="{
-							'eden-progress--indeterminate':
-								edenInstall.percent.value === null || primaryState === 'installing',
+							'eden-progress--indeterminate': percent === null || primaryState === 'installing',
 						}"
 						role="progressbar"
-						:aria-valuenow="
-							primaryState === 'downloading' ? (edenInstall.percent.value ?? undefined) : undefined
-						"
+						:aria-valuenow="primaryState === 'downloading' ? (percent ?? undefined) : undefined"
 						aria-valuemin="0"
 						aria-valuemax="100"
 						aria-label="Установка EdenWorld"
@@ -428,8 +483,8 @@ onUnmounted(() => {
 						<div
 							class="eden-progress__bar"
 							:style="
-								primaryState === 'downloading' && edenInstall.percent.value !== null
-									? { width: `${edenInstall.percent.value}%` }
+								primaryState === 'downloading' && percent !== null
+									? { width: `${percent}%` }
 									: undefined
 							"
 						></div>
@@ -440,51 +495,69 @@ onUnmounted(() => {
 		</section>
 
 		<section class="eden-home__cards" aria-label="Сводка EdenWorld">
-			<button
-				type="button"
-				class="eden-card eden-card--interactive eden-info-card"
-				@click="showPlayers"
-			>
-				<span class="eden-info-card__head">
+			<article class="eden-card eden-info-card">
+				<button
+					type="button"
+					class="eden-info-card__head eden-server-players"
+					title="Список игроков"
+					@click="showPlayers()"
+				>
 					<span class="eden-icon-tile"><EdenIcon name="server" /></span>
 					<span class="eden-info-card__copy">
 						<small>Сервер EdenWorld</small>
-						<strong>{{ server.playersLabel.value ?? server.stateLabel.value }}</strong>
+						<strong aria-live="polite">{{ playersLabel ?? serverState }}</strong>
 					</span>
 					<span
 						class="eden-status"
 						:class="{
-							'eden-status--success': server.online.value,
-							'eden-status--error': server.failed.value,
-							'eden-status--pending': !server.online.value && !server.failed.value,
+							'eden-status--success': serverOnline,
+							'eden-status--error': serverFailed,
+							'eden-status--pending': !serverOnline && !serverFailed,
 						}"
-						:aria-label="server.stateLabel.value"
+						:aria-label="serverState"
 					>
 						<span class="eden-status-dot"></span>
 					</span>
-				</span>
-				<span class="eden-info-card__meta">
-					<template v-if="server.online.value">
-						<template v-if="server.ping.value !== null">{{ server.ping.value }} мс · </template>
-						{{ server.address }}
-					</template>
-					<template v-else-if="server.failed.value">Нет ответа · {{ server.address }}</template>
-					<template v-else>Подключаемся к {{ server.address }}</template>
-				</span>
-			</button>
+				</button>
+				<div class="eden-info-card__links eden-server-tools">
+					<span v-if="serverPing !== null">{{ serverPing }} мс ·</span>
+					<button
+						type="button"
+						aria-label="Скопировать адрес сервера"
+						title="Скопировать адрес сервера"
+						@click="copyServerAddress"
+					>
+						<span role="status">{{ addressCopied ? 'Адрес скопирован' : serverAddress }}</span>
+						<EdenIcon :name="addressCopied ? 'check' : 'copy'" :size="14" />
+					</button>
+					<button
+						type="button"
+						class="eden-server-tools__refresh"
+						aria-label="Проверить статус сервера"
+						title="Проверить статус сервера"
+						:disabled="serverLoading"
+						@click="refreshServer()"
+					>
+						<EdenIcon name="refresh" :size="14" :class="{ 'eden-spin': serverLoading }" />
+					</button>
+				</div>
+			</article>
 
 			<component
 				:is="edenWorldInstance ? 'button' : 'article'"
 				:type="edenWorldInstance ? 'button' : undefined"
 				class="eden-card eden-info-card"
 				:class="{ 'eden-card--interactive': edenWorldInstance }"
-				@click="openInstance"
+				@click="openInstance()"
 			>
 				<span class="eden-info-card__head">
 					<span class="eden-icon-tile"><EdenIcon name="library" /></span>
 					<span class="eden-info-card__copy">
 						<small>Твоя сборка</small>
-						<strong>{{ edenWorldInstance?.name ?? 'Сборка не установлена' }}</strong>
+						<strong>{{
+							edenWorldInstance?.name ??
+							(listState === 'ready' ? 'Сборка не установлена' : launchStatus)
+						}}</strong>
 					</span>
 				</span>
 				<span class="eden-info-card__meta">
@@ -493,7 +566,9 @@ onUnmounted(() => {
 						}}<template v-if="loaderLabel"> · {{ loaderLabel }}</template> ·
 						{{ instanceReady ? 'Готова к запуску' : 'Требует установки' }}
 					</template>
-					<template v-else>Официальный профиль появится после установки</template>
+					<template v-else-if="listState === 'ready'"
+						>Официальный профиль появится после установки</template
+					>
 				</span>
 			</component>
 
@@ -510,7 +585,7 @@ onUnmounted(() => {
 					<span aria-hidden="true">·</span>
 					<button type="button" @click="openProjectLink(EDENWORLD_DISCORD_URL)">Discord</button>
 					<span aria-hidden="true">·</span>
-					<button type="button" @click="openProjectLink(EDENWORLD_VOTE_URL)">Голосовать</button>
+					<button type="button" @click="openProjectLink(EDENSCORD_URL)">Edenscord</button>
 				</span>
 			</article>
 		</section>
@@ -568,33 +643,9 @@ onUnmounted(() => {
 			<div class="eden-home__section-head">
 				<h2 class="eden-section-title">Продолжить</h2>
 			</div>
-			<RecentWorldsList :recent-instances="recentInstances" />
-		</section>
-
-		<section v-if="hasFeaturedProjects" class="eden-home__section">
-			<div class="eden-home__section-head">
-				<h2 class="eden-section-title">Больше контента</h2>
-				<RouterLink to="/browse/modpack" class="eden-btn eden-btn--ghost">
-					Каталог <EdenIcon name="chevron" :size="16" />
-				</RouterLink>
-			</div>
-			<RowDisplay
-				:instances="[
-					{
-						label: 'Популярные сборки',
-						route: '/browse/modpack',
-						instances: featuredModpacks,
-						downloaded: false,
-					},
-					{
-						label: 'Популярные моды',
-						route: '/browse/mod',
-						instances: featuredMods,
-						downloaded: false,
-					},
-				]"
-				:can-paginate="true"
-			/>
+			<Suspense>
+				<RecentWorldsList :recent-instances="recentInstances" />
+			</Suspense>
 		</section>
 	</div>
 </template>
@@ -684,6 +735,11 @@ onUnmounted(() => {
 			background: var(--eden-surface-raised);
 		}
 	}
+}
+
+.eden-menu button:disabled {
+	opacity: 0.55;
+	cursor: default;
 }
 
 .eden-menu__danger {
@@ -776,6 +832,35 @@ button.eden-info-card {
 			outline-offset: 2px;
 		}
 	}
+}
+
+.eden-server-players {
+	padding: 0;
+	border: 0;
+	color: inherit;
+	background: transparent;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+
+	&:focus-visible {
+		border-radius: 6px;
+		outline: 2px solid var(--eden-focus);
+		outline-offset: 3px;
+	}
+}
+
+.eden-server-tools button {
+	display: inline-flex;
+	min-height: 24px;
+	align-items: center;
+	gap: 5px;
+}
+
+.eden-server-tools__refresh {
+	min-width: 24px;
+	justify-content: center;
+	margin-left: auto;
 }
 
 // ---------- Sections ----------

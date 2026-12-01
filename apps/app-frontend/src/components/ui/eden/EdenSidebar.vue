@@ -14,6 +14,7 @@ const emit = defineEmits<{
 	settings: []
 	create: []
 	players: []
+	edenscord: []
 }>()
 
 const route = useRoute()
@@ -144,6 +145,19 @@ function navigate(item: NavItem) {
 				>
 					<EdenIcon name="globe" />
 					<span v-if="!compact">Сайт проекта</span>
+					<EdenIcon v-if="!compact" name="external" :size="16" class="eden-nav-item__trail" />
+				</button>
+			</li>
+			<li>
+				<button
+					v-tooltip="tooltip('Edenscord')"
+					type="button"
+					class="eden-nav-item"
+					aria-label="Edenscord (откроется в браузере)"
+					@click="emit('edenscord')"
+				>
+					<EdenIcon name="messages" />
+					<span v-if="!compact">Edenscord</span>
 					<EdenIcon v-if="!compact" name="external" :size="16" class="eden-nav-item__trail" />
 				</button>
 			</li>

@@ -47,7 +47,7 @@ const playersLabel = computed(() => {
 })
 const stateLabel = computed(() => {
 	if (online.value) return 'Сервер онлайн'
-	if (failed.value) return 'Сервер недоступен'
+	if (failed.value) return 'Сервер не отвечает'
 	return 'Проверяем сервер…'
 })
 
