@@ -327,7 +327,7 @@
 		"message": "Посмотреть информацию об обновлении"
 	},
 	"edenlauncher.app.skins.unsupported-account.description": {
-		"message": "Управление скинами доступно только для учётных записей Microsoft. Вернитесь на главную страницу и выберите или добавьте учётную запись Microsoft, чтобы продолжить."
+		"message": "Скины можно менять с аккаунтом Microsoft или Ely.by. Выберите или добавьте такой аккаунт, чтобы продолжить."
 	},
 	"edenlauncher.app.skins.unsupported-account.external.action": {
 		"message": "Управлять скином на {providerName}"
@@ -340,9 +340,6 @@
 	},
 	"edenlauncher.app.skins.unsupported-account.return-home": {
 		"message": "Вернуться на главную"
-	},
-	"edenlauncher.app.skins.unsupported-account.title": {
-		"message": "Требуется учётная запись Microsoft"
 	},
 	"edenlauncher.app.launcher-update-modal.error.close-action": {
 		"message": "Закрыть"

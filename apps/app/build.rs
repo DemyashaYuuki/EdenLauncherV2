@@ -63,6 +63,8 @@ fn main() {
                         "get_importable_instances",
                         "is_valid_importable_instance",
                         "get_default_launcher_path",
+                        "import_detect_launchers",
+                        "import_scan_folder",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -128,6 +130,7 @@ fn main() {
                         "flush_pending_skin_change_for_profile",
                         "normalize_skin_texture",
                         "get_dragged_skin_data",
+                        "open_elyby_site",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,

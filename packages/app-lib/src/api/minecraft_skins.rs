@@ -81,6 +81,7 @@ mod assets {
     pub use default::DEFAULT_SKINS;
 }
 
+pub mod elyby;
 mod png_util;
 
 const SKIN_CHANGE_DEBOUNCE: Duration = Duration::from_secs(10);
@@ -309,6 +310,10 @@ pub async fn get_available_skins() -> crate::Result<Vec<Skin>> {
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NoCredentialsError)?;
+
+    if elyby::is_elyby(&selected_credentials) {
+        return elyby::available_skins(&state, &selected_credentials).await;
+    }
 
     let online_profile = selected_credentials.online_profile_fresh().await;
     let profile_id = online_profile

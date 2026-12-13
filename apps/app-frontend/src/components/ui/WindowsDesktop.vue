@@ -81,7 +81,7 @@ const shortcuts = computed<DesktopShortcut[]>(() => [
 		title: 'Скины',
 		kind: 'skins',
 		path: '/skins',
-		details: 'Редактор, библиотека скинов и плащи',
+		details: 'Гардероб, мастерская и скин Ely.by',
 	},
 	{
 		id: 'create',
@@ -236,8 +236,8 @@ function routeTitle(path: string) {
 	if (path === '/') return 'EdenWorld'
 	if (path.startsWith('/browse')) return 'Каталог Modrinth'
 	if (path.startsWith('/library')) return 'Библиотека'
+	if (path.startsWith('/skins/studio')) return 'Мастерская скинов'
 	if (path.startsWith('/skins')) return 'Скины'
-	if (path.startsWith('/skin-studio')) return 'Скины'
 	if (path.startsWith('/friends')) return 'Друзья'
 	if (path.startsWith('/downloads')) return 'Загрузки'
 	if (path.startsWith('/user/')) return 'Профиль Modrinth'

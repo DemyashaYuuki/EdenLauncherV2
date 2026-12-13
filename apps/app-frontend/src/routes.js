@@ -24,17 +24,20 @@ export default new createRouter({
 		{
 			path: '/skins',
 			name: 'Скины',
+			component: Pages.Skins,
+		},
+		{
+			path: '/skins/studio',
+			name: 'Мастерская скинов',
 			component: Pages.SkinStudio,
 		},
 		{
 			path: '/skins/wardrobe',
-			name: 'Skin selector',
-			component: Pages.Skins,
+			redirect: '/skins',
 		},
 		{
 			path: '/skin-studio',
-			name: 'Skin Studio',
-			redirect: (to) => ({ path: '/skins', query: to.query, hash: to.hash }),
+			redirect: (to) => ({ path: '/skins/studio', query: to.query, hash: to.hash }),
 		},
 		{
 			path: '/friends',

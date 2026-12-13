@@ -22,12 +22,19 @@ import StudioModelsDialog from '@/components/skin-studio/StudioModelsDialog.vue'
 import StudioNewDialog, { type NewTemplate } from '@/components/skin-studio/StudioNewDialog.vue'
 import StudioServerUploadDialog from '@/components/skin-studio/StudioServerUploadDialog.vue'
 import StudioSettingsDialog from '@/components/skin-studio/StudioSettingsDialog.vue'
-import { ACCOUNTS_CHANGED_EVENT } from '@/helpers/auth'
+import { ACCOUNTS_CHANGED_EVENT, get_default_user } from '@/helpers/auth'
+import { getErrorMessage } from '@/helpers/install'
 import * as api from '@/helpers/skin-studio'
+import { add_and_equip_custom_skin } from '@/helpers/skins.ts'
 import { useRootBreadcrumb } from '@/providers/breadcrumbs'
 import { isDirty } from '@/skin-studio/engine/document'
 import { createImage, matchesModelAspect } from '@/skin-studio/engine/image'
-import { builtinModel, type ModelDefinition, playerModelFor } from '@/skin-studio/engine/model'
+import {
+	builtinModel,
+	type ModelDefinition,
+	playerModelFor,
+	remoteVariant,
+} from '@/skin-studio/engine/model'
 import { formatFromFileName, parsePalette } from '@/skin-studio/engine/palette'
 import { decodePng, encodePng } from '@/skin-studio/engine/png'
 import { PROJECT_EXTENSION, safeFileStem } from '@/skin-studio/engine/project'
@@ -45,9 +52,9 @@ const theme = useTheming()
 const t = useStudioText()
 useRootBreadcrumb({
 	slot: 'root',
-	id: 'skins',
-	label: 'Скины',
-	to: '/skins',
+	id: 'skin-studio',
+	label: 'Мастерская скинов',
+	to: '/skins/studio',
 	visual: { type: 'icon', component: ShirtIcon },
 })
 const editor = ref<InstanceType<typeof StudioEditor> | null>(null)
@@ -66,6 +73,7 @@ const dialogs = ref({
 })
 const applyMode = ref<ApplyMode | null>(null)
 const savingPng = ref(false)
+const applyingEly = ref(false)
 const customModel = ref<ModelDefinition | null>(null)
 const modelsForNew = ref(false)
 
@@ -349,6 +357,29 @@ async function exportForEly(): Promise<void> {
 	}
 }
 
+async function applyToEly(): Promise<void> {
+	const doc = studio.active
+	const variant = doc && remoteVariant(doc.model)
+	if (!doc || !variant || applyingEly.value) return
+	applyingEly.value = true
+	try {
+		if ((await get_default_user()) !== studio.selectedAccount?.id) {
+			notify('error', t('ely.wrongAccount'))
+			return
+		}
+		await add_and_equip_custom_skin(
+			await encodePng(doc.image),
+			variant === 'slim' ? 'SLIM' : 'CLASSIC',
+		)
+		notify('info', t('ely.applied'))
+		dialogs.value.ely = false
+	} catch (error) {
+		notify('error', t('apply.state.failed', { message: getErrorMessage(error) }))
+	} finally {
+		applyingEly.value = false
+	}
+}
+
 async function screenshotTo(target: 'clipboard' | 'file'): Promise<void> {
 	const blob = await editor.value?.screenshot(1024, 1024, true)
 	if (!blob) return
@@ -605,11 +636,7 @@ function refreshAccounts(): void {
 				<p>{{ t('page.subtitle') }}</p>
 			</div>
 			<div class="studio-page__actions">
-				<RouterLink
-					v-if="studio.selectedAccount?.type === 'microsoft'"
-					to="/skins/wardrobe"
-					class="studio-btn"
-				>
+				<RouterLink to="/skins" class="studio-btn">
 					<StudioIcon name="account" /> {{ t('action.wardrobe') }}
 				</RouterLink>
 				<button
@@ -762,8 +789,16 @@ function refreshAccounts(): void {
 				<button type="button" class="studio-btn" @click="dialogs.ely = false">
 					{{ t('action.cancel') }}
 				</button>
-				<button type="button" class="studio-btn studio-btn--primary" @click="exportForEly">
+				<button type="button" class="studio-btn" :disabled="applyingEly" @click="exportForEly">
 					{{ t('ely.export') }}
+				</button>
+				<button
+					type="button"
+					class="studio-btn studio-btn--primary"
+					:disabled="applyingEly"
+					@click="applyToEly"
+				>
+					{{ t(applyingEly ? 'ely.applying' : 'ely.apply') }}
 				</button>
 			</template>
 		</StudioDialog>

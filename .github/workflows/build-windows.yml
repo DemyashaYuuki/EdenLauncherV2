@@ -7,6 +7,7 @@ on:
       - codex/eden-2.10-validation
       - codex/eden-2.10.1-validation
       - codex/eden-2.10.2-validation
+      - codex/eden-2.11-import-skins
   workflow_dispatch:
 
 permissions:
@@ -171,10 +172,10 @@ jobs:
         working-directory: source
         run: pnpm --filter @modrinth/app exec tauri build --target x86_64-pc-windows-msvc
 
-      - name: Test Skin Studio Rust APIs
+      - name: Test skins and instance import
         shell: pwsh
         working-directory: source
-        run: cargo test -p theseus --lib skin --target x86_64-pc-windows-msvc
+        run: cargo test -p theseus --lib --target x86_64-pc-windows-msvc -- skin import
 
       - name: Verify Windows installers and data preservation
         shell: pwsh
@@ -318,7 +319,7 @@ jobs:
         run: |
           VERSION="$(node -p "require('./apps/app-frontend/package.json').version")"
           TAG="v${VERSION}"
-          NOTES='EdenLauncher 2.10.3: сборка EdenWorld 2.0 (1.0.0) для Minecraft 26.3 и Fabric 0.20.1. Исправлена загрузка с GitHub LFS вместо старой ссылки Google Drive. Главная страница показывает Minecraft 26.3; старые профили сохранены в библиотеке. Новая версия доставляет изменения через обновление лаунчера 2.10.2. Приложены установщики, результаты проверок и SHA256SUMS.txt.'
+          NOTES='EdenLauncher 2.11.0: перенос сборок из Prism Launcher, MultiMC, XMCL, Legacy Launcher, Modrinth App, TLauncher и CurseForge с индикатором прогресса. Вкладка «Скины» теперь показывает гардероб Modrinth и умеет менять скин Ely.by; мастерская открывается из неё. Обновлена главная страница, адрес сервера — mc.edenworld.fun. Приложены установщики, результаты проверок и SHA256SUMS.txt.'
 
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

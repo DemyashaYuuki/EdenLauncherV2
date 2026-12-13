@@ -10,9 +10,10 @@ import {
 	type DownloadStage,
 	JOB_KIND_LABELS,
 	jobPercent,
+	jobPhaseLabel,
+	jobProgressText,
 	jobStage,
 	jobTitle,
-	PHASE_LABELS,
 	useEdenDownloads,
 } from '@/composables/eden/downloads'
 import {
@@ -76,12 +77,6 @@ function jobIcon(job: InstallJobSnapshot) {
 	if (!icon) return null
 	if (/^(https?:|data:|blob:|asset:|tauri:)/.test(icon)) return icon
 	return convertFileSrc(icon)
-}
-
-function jobProgressText(job: InstallJobSnapshot) {
-	const progress = job.progress?.secondary ?? job.progress
-	if (!progress || progress.total <= 0) return null
-	return `${progress.current} из ${progress.total}`
 }
 
 function formatWhen(value?: string | null) {
@@ -267,7 +262,7 @@ async function clearFinished() {
 								<p class="eden-eyebrow">{{ JOB_KIND_LABELS[job.kind] }}</p>
 								<h2>{{ jobTitle(job) }}</h2>
 								<p class="eden-download__phase">
-									{{ job.status === 'queued' ? 'В очереди' : PHASE_LABELS[job.phase] }}
+									{{ jobPhaseLabel(job) }}
 								</p>
 							</div>
 							<strong v-if="jobPercent(job) !== null" class="eden-download__percent">

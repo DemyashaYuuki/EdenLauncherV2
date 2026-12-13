@@ -46,6 +46,7 @@ import AppActionBar from '@/components/ui/AppActionBar.vue'
 import Breadcrumbs from '@/components/ui/Breadcrumbs.vue'
 import EdenErrorFx from '@/components/ui/eden/EdenErrorFx.vue'
 import EdenIcon from '@/components/ui/eden/EdenIcon.vue'
+import EdenImportModal from '@/components/ui/eden/EdenImportModal.vue'
 import EdenMark from '@/components/ui/eden/EdenMark.vue'
 import EdenPlayersModal from '@/components/ui/eden/EdenPlayersModal.vue'
 import EdenSidebar from '@/components/ui/eden/EdenSidebar.vue'
@@ -131,6 +132,7 @@ const compactNavigation = useMediaQuery('(max-width: 1279px)')
 const downloads = useEdenDownloads()
 const edenWorldInstall = useEdenWorldInstall()
 const playersModal = ref()
+const importModal = ref()
 const clockNow = ref(new Date())
 let clockTimer = null
 const clockTime = computed(() =>
@@ -213,7 +215,9 @@ const {
 	setModpackAlreadyInstalledModal,
 	handleModpackDuplicateCreateAnyway,
 	handleModpackDuplicateGoToInstance,
-} = setupProviders(notificationManager, popupNotificationManager)
+} = setupProviders(notificationManager, popupNotificationManager, {
+	openImport: () => importModal.value?.show(),
+})
 
 const offline = ref(!navigator.onLine)
 window.addEventListener('offline', () => {
@@ -719,10 +723,7 @@ provide('accountsCard', accounts)
 provide('showEdenPlayers', () => playersModal.value?.show())
 provide('modrinthCredentials', credentials)
 provide('requestModrinthSignIn', () => requestModrinthSignIn())
-provide('showImportModal', async () => {
-	await installationModal.value?.show()
-	installationModal.value?.ctx?.setImportMode()
-})
+provide('showImportModal', () => importModal.value?.show())
 
 command_listener(handleCommand)
 
@@ -879,6 +880,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		/>
 		<UnknownPackWarningModal ref="unknownPackWarningModal" />
 		<EdenPlayersModal ref="playersModal" />
+		<EdenImportModal ref="importModal" />
 		<div v-if="isWindowsTheme && startMenuOpen" class="windows-start-menu">
 			<header>
 				<EdenMark :size="36" />
@@ -1073,7 +1075,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 			</RouterView>
 		</div>
 	</div>
-	<EdenErrorFx :editor-active="route.path === '/skins'" />
+	<EdenErrorFx :editor-active="route.path === '/skins/studio'" />
 	<I18nDebugPanel />
 	<NotificationPanel :has-sidebar="false" />
 	<PopupNotificationPanel :has-sidebar="false" />

@@ -330,7 +330,7 @@
 		"message": "View update info"
 	},
 	"edenlauncher.app.skins.unsupported-account.description": {
-		"message": "Skins can only be managed with a Microsoft account. Return home and select or add a Microsoft account to continue."
+		"message": "Skins can be managed with a Microsoft or Ely.by account. Select or add one to continue."
 	},
 	"edenlauncher.app.skins.unsupported-account.external.action": {
 		"message": "Manage skin on {providerName}"
@@ -343,9 +343,6 @@
 	},
 	"edenlauncher.app.skins.unsupported-account.return-home": {
 		"message": "Return home"
-	},
-	"edenlauncher.app.skins.unsupported-account.title": {
-		"message": "Microsoft account required"
 	},
 	"edenlauncher.app.launcher-update-modal.error.close-action": {
 		"message": "Close"

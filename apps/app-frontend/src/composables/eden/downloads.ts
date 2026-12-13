@@ -12,7 +12,7 @@ import {
 } from '@/helpers/install'
 import { type LoadingBar, progress_bars_list } from '@/helpers/state'
 
-import { useEdenWorldInstall } from './edenworld-install'
+import { formatBytes, useEdenWorldInstall } from './edenworld-install'
 
 /** Visual stages of the downloads screen, mapped from the real install phases. */
 export type DownloadStage = 'prepare' | 'download' | 'verify' | 'done'
@@ -33,7 +33,7 @@ const PHASE_STAGE: Record<InstallPhaseId, DownloadStage> = {
 	rolling_back: 'verify',
 }
 
-export const PHASE_LABELS: Record<InstallPhaseId, string> = {
+const PHASE_LABELS: Record<InstallPhaseId, string> = {
 	preparing_instance: 'Подготавливаем профиль',
 	resolving_pack: 'Получаем сведения о сборке',
 	reading_pack_manifest: 'Читаем состав сборки',
@@ -124,6 +124,25 @@ export function jobPercent(job: InstallJobSnapshot): number | null {
 	const progress = job.progress?.secondary ?? job.progress
 	if (!progress || progress.total <= 0) return null
 	return Math.max(0, Math.min(100, Math.round((progress.current / progress.total) * 100)))
+}
+
+const isCopyingImport = (job: InstallJobSnapshot) =>
+	job.kind === 'import_instance' && job.phase === 'preparing_instance' && !!job.progress
+
+export function jobPhaseLabel(job: InstallJobSnapshot): string {
+	if (job.status === 'queued') return 'В очереди'
+	return isCopyingImport(job) ? 'Копируем файлы сборки' : PHASE_LABELS[job.phase]
+}
+
+export function jobProgressText(job: InstallJobSnapshot): string | null {
+	const { progress } = job
+	if (!progress) return null
+	if (isCopyingImport(job) && progress.secondary) {
+		const { current, total } = progress.secondary
+		return `${progress.current} из ${progress.total} файлов · ${formatBytes(current)} из ${formatBytes(total)}`
+	}
+	const { current, total } = progress.secondary ?? progress
+	return total > 0 ? `${current} из ${total}` : null
 }
 
 export function jobTitle(job: InstallJobSnapshot): string {

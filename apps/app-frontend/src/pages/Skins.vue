@@ -3,6 +3,7 @@ import {
 	CheckIcon,
 	EditIcon,
 	ExcitedRinthbot,
+	ExternalIcon,
 	EyeIcon,
 	LogInIcon,
 	RotateCounterClockwiseIcon,
@@ -33,8 +34,7 @@ import type AccountsCard from '@/components/ui/AccountsCard.vue'
 import UnsupportedSkinAccount from '@/components/ui/astralrinth/skin/UnsupportedSkinAccount.vue'
 import EditSkinModal from '@/components/ui/skin/EditSkinModal.vue'
 import VirtualSkinSectionList from '@/components/ui/skin/VirtualSkinSectionList.vue'
-import { trackEvent } from '@/helpers/analytics'
-import { check_reachable, get_default_user, login as login_flow, users } from '@/helpers/auth'
+import { check_reachable, get_default_user, users } from '@/helpers/auth'
 import type { RenderResult } from '@/helpers/rendering/batch-skin-renderer.ts'
 import {
 	generateSkinPreviews,
@@ -53,6 +53,7 @@ import {
 	get_dragged_skin_data,
 	get_normalized_skin_texture,
 	normalize_skin_texture,
+	open_elyby_site,
 	remove_custom_skin,
 	save_custom_skin,
 	set_custom_skin_order,
@@ -60,15 +61,14 @@ import {
 import { hasPride26Badge } from '@/helpers/user-campaigns.ts'
 import { loadExternalAuthProviders } from '@/models/astralrinth/authentication'
 import { useRootBreadcrumb } from '@/providers/breadcrumbs'
-import { handleSevereError } from '@/store/error'
 import { useTheming } from '@/store/state'
 import { appMessages } from '@/utils/app-messages'
 
 useRootBreadcrumb({
 	slot: 'root',
 	id: 'skins',
-	label: 'Гардероб Microsoft',
-	to: '/skins/wardrobe',
+	label: 'Скины',
+	to: '/skins',
 	visual: { type: 'icon', component: ShirtIcon },
 })
 
@@ -231,6 +231,8 @@ const currentUserId = ref<string | undefined>(undefined)
 
 const username = computed(() => currentUser.value?.profile?.name ?? undefined)
 const isMicrosoftAccount = computed(() => currentUser.value?.account_type === 'microsoft')
+const isElybyAccount = computed(() => currentUser.value?.account_type === 'elyby')
+const canManageSkins = computed(() => isMicrosoftAccount.value || isElybyAccount.value)
 const selectedSkin = ref<Skin | null>(null)
 const isApplyingSkin = ref(false)
 const earsFeaturesEnabled = ref(true)
@@ -346,9 +348,9 @@ const skinVariant = computed(() => selectedSkin.value?.variant)
 const skinNametag = computed(() => (themeStore.hideNametagSkinsPage ? undefined : username.value))
 const isSkinManagementReadOnly = computed(
 	() =>
-		!isMicrosoftAccount.value ||
+		!canManageSkins.value ||
 		offline.value ||
-		(authServerQuery.isError.value && !authServerQuery.isLoading.value),
+		(isMicrosoftAccount.value && authServerQuery.isError.value && !authServerQuery.isLoading.value),
 )
 const hasPendingSkinChange = computed(
 	() => !skinsMatch(selectedSkin.value, originalSelectedSkin.value),
@@ -812,16 +814,13 @@ function getBakedSkinTextures(skin: Skin): RenderResult | undefined {
 	return skinBlobUrlMap.get(getSkinPreviewKey(skin))
 }
 
-async function login() {
-	accountsCard.value.setLoginDisabled(true)
-	const loggedIn = await login_flow().catch(handleSevereError)
+function openElybySite() {
+	open_elyby_site().catch(handleError)
+}
 
-	if (loggedIn && accountsCard) {
-		await accountsCard.value.refreshValues()
-	}
-
-	trackEvent('AccountLogIn')
-	accountsCard.value.setLoginDisabled(false)
+// The window offers Microsoft, Ely.by and offline accounts.
+function login() {
+	accountsCard.value?.showAccountLoginModal()
 }
 
 function openAddSkinFileBrowser() {
@@ -1046,7 +1045,7 @@ async function checkUserChanges() {
 		const defaultId = await get_default_user()
 		if (defaultId !== currentUserId.value) {
 			await loadCurrentUser()
-			if (isMicrosoftAccount.value) {
+			if (canManageSkins.value) {
 				await loadCapes()
 				await loadSkins()
 			}
@@ -1059,25 +1058,22 @@ async function checkUserChanges() {
 }
 
 await loadCurrentUser()
-if (isMicrosoftAccount.value) {
+if (canManageSkins.value) {
 	await loadCapes()
 	await loadSkins()
 }
 </script>
 
 <template>
-	<RouterLink to="/skins" class="eden-btn eden-btn--secondary m-4">
-		<EditIcon /> Мастерская скинов
-	</RouterLink>
 	<EditSkinModal
-		v-if="isMicrosoftAccount"
+		v-if="canManageSkins"
 		ref="editSkinModal"
 		:capes="capes"
 		@saved="onSkinSaved"
 		@deleted="() => loadSkins()"
 	/>
 	<input
-		v-if="isMicrosoftAccount"
+		v-if="canManageSkins"
 		ref="addSkinFileInput"
 		type="file"
 		accept="image/png"
@@ -1085,7 +1081,7 @@ if (isMicrosoftAccount.value) {
 		@change="onAddSkinFileInputChange"
 	/>
 	<ConfirmModal
-		v-if="isMicrosoftAccount"
+		v-if="canManageSkins"
 		ref="deleteSkinModal"
 		:title="formatMessage(messages.deleteSkinTitle)"
 		:description="formatMessage(messages.deleteSkinDescription)"
@@ -1094,7 +1090,7 @@ if (isMicrosoftAccount.value) {
 	/>
 
 	<UnsupportedSkinAccount
-		v-if="currentUser && !isMicrosoftAccount"
+		v-if="currentUser && !canManageSkins"
 		:account-type="currentUser.account_type"
 	/>
 
@@ -1252,6 +1248,24 @@ if (isMicrosoftAccount.value) {
 		</div>
 
 		<div class="pt-2">
+			<div class="mb-4 flex flex-wrap items-center gap-3">
+				<RouterLink to="/skins/studio" class="eden-btn eden-btn--secondary">
+					<EditIcon /> Мастерская скинов
+				</RouterLink>
+				<button
+					v-if="isElybyAccount"
+					type="button"
+					class="eden-btn eden-btn--secondary"
+					@click="openElybySite"
+				>
+					<ExternalIcon /> Сайт Ely.by
+				</button>
+			</div>
+			<p v-if="isElybyAccount" class="elyby-note" role="note">
+				Скин меняется через сайт Ely.by: при первом применении откроется окно входа на ely.by,
+				пароль лаунчер не видит. Загруженный скин появится в открытом каталоге Ely.by. Плащи и уши
+				Ely.by менять так не позволяет.
+			</p>
 			<VirtualSkinSectionList
 				ref="skinSectionList"
 				:saved-skins="savedSkins"
@@ -1308,12 +1322,27 @@ if (isMicrosoftAccount.value) {
 						{{ formatMessage(messages.signInButton) }}
 					</button>
 				</ButtonStyled>
+				<RouterLink to="/skins/studio" class="eden-btn eden-btn--secondary self-start">
+					<EditIcon /> Мастерская скинов
+				</RouterLink>
 			</div>
 		</div>
 	</div>
 </template>
 
 <style lang="scss" scoped>
+.elyby-note {
+	max-width: 46rem;
+	margin: 0 0 16px;
+	padding: 12px 16px;
+	border: 1px solid var(--eden-border);
+	border-radius: var(--eden-radius-control);
+	color: var(--eden-text-secondary);
+	background: var(--eden-surface);
+	font-size: 13px;
+	line-height: 1.6;
+}
+
 .skin-preview-subtitle {
 	container-type: inline-size;
 }

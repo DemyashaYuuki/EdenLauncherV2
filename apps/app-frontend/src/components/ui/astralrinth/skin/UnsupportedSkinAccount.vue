@@ -13,14 +13,10 @@ const props = defineProps<{
 }>()
 
 const messages = defineMessages({
-	title: {
-		id: 'edenlauncher.app.skins.unsupported-account.title',
-		defaultMessage: 'Нужен аккаунт Microsoft',
-	},
 	description: {
 		id: 'edenlauncher.app.skins.unsupported-account.description',
 		defaultMessage:
-			'Скины можно менять только с аккаунтом Microsoft. Выберите или добавьте аккаунт Microsoft, чтобы продолжить.',
+			'Скины можно менять с аккаунтом Microsoft или Ely.by. Выберите или добавьте такой аккаунт, чтобы продолжить.',
 	},
 	returnHome: {
 		id: 'edenlauncher.app.skins.unsupported-account.return-home',
@@ -65,7 +61,7 @@ const accountKind = computed(() => {
 const restrictionTitle = computed(() =>
 	externalAuthProvider.value
 		? formatMessage(messages.externalTitle, { providerName: externalAuthProvider.value.name })
-		: formatMessage(messages.title),
+		: 'Нужен аккаунт Microsoft или Ely.by',
 )
 const restrictionText = computed(() => {
 	if (externalAuthProvider.value) {
@@ -74,7 +70,7 @@ const restrictionText = computed(() => {
 		})
 	}
 	if (props.accountType === 'offline') {
-		return 'У офлайн-аккаунта нет профиля Minecraft, поэтому лаунчер не может загрузить для него скин. Добавьте аккаунт Microsoft, чтобы менять скин и модель.'
+		return 'У офлайн-аккаунта нет профиля, в который можно загрузить скин. Добавьте аккаунт Microsoft или Ely.by, чтобы менять скин здесь. Рисовать и сохранять скины в мастерской можно без аккаунта.'
 	}
 	return formatMessage(messages.description)
 })
@@ -124,6 +120,9 @@ function openExternalProviderSkins() {
 					>
 						<EdenIcon name="plus" :size="18" /> Добавить аккаунт
 					</button>
+					<RouterLink to="/skins/studio" class="eden-btn eden-btn--secondary">
+						<EdenIcon name="studio" :size="18" /> Мастерская скинов
+					</RouterLink>
 					<button type="button" class="eden-btn eden-btn--ghost" @click="returnHome">
 						{{ formatMessage(messages.returnHome) }}
 					</button>

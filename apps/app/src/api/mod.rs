@@ -5,6 +5,7 @@ use thiserror::Error;
 #[macro_use]
 pub mod astralrinth;
 pub mod auth;
+pub mod elyby_site;
 pub mod import;
 pub mod install;
 pub mod instance;
